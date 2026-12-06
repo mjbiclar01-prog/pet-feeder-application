@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#25292c">
+  <title>Automatic Pet Feeder</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <button class="icon-button back-button" type="button" aria-label="Go back">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h11"/></svg>
+      </button>
+      <div class="header-actions">
+        <button class="icon-button settings-button" type="button" aria-label="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.5 5.5L4 17v3h3l5.2-5.2a4.2 4.2 0 0 0 5.5-5.5L15 12l-3-3z"/></svg>
+        </button>
+        <button class="icon-button notification-button" type="button" aria-label="Toggle notifications" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+        </button>
+        <button class="icon-button info-button" type="button" aria-label="About this feeder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <h1>Automatic Pet Feeder <span class="online-dot" aria-label="Online"></span></h1>
+
+    <section class="schedule" aria-labelledby="schedule-label">
+      <span class="eyebrow" id="schedule-label">SET TIME</span>
+      <button class="schedule-time" type="button" aria-label="Change feeding schedule">
+        <span id="schedule-display">07:57PM</span>
+      </button>
+      <span class="schedule-frequency">Every day</span>
+    </section>
+
+    <section class="levels" aria-label="Feeder levels">
+      <div class="gauge-card">
+        <span class="eyebrow">FOOD LEVEL</span>
+        <svg class="gauge" viewBox="0 0 200 130" role="img" aria-label="Food level 0 percent">
+          <path class="gauge-track" d="M24 110 A76 76 0 0 1 176 110"/>
+          <path class="gauge-progress food-progress" d="M24 110 A76 76 0 0 1 176 110"/>
+          <circle class="gauge-indicator food-indicator" cx="24" cy="110" r="5"/>
+        </svg>
+        <span class="gauge-value food-value">0<span>%</span></span>
+        <div class="gauge-scale"><span>0</span><span>100</span></div>
+      </div>
+
+      <div class="gauge-card">
+        <span class="eyebrow">WATER LEVEL</span>
+        <svg class="gauge" viewBox="0 0 200 130" role="img" aria-label="Water level 0 percent">
+          <path class="gauge-track" d="M24 110 A76 76 0 0 1 176 110"/>
+          <path class="gauge-progress water-progress" d="M24 110 A76 76 0 0 1 176 110"/>
+          <circle class="gauge-indicator water-indicator" cx="24" cy="110" r="5"/>
+        </svg>
+        <span class="gauge-value water-value">0<span>%</span></span>
+        <div class="gauge-scale"><span>0</span><span>100</span></div>
+      </div>
+    </section>
+
+    <section class="dispensers" aria-label="Manual controls">
+      <div class="dispenser">
+        <span class="eyebrow">DISPENSE FOOD</span>
+        <button class="dispense-button food-button" type="button" aria-pressed="false">OFF</button>
+      </div>
+      <div class="dispenser">
+        <span class="eyebrow">DISPENSE WATER</span>
+        <button class="dispense-button water-button" type="button" aria-pressed="false">OFF</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="modal" id="settings-modal">
+    <form method="dialog" class="modal-content" id="settings-form">
+      <div class="modal-heading">
+        <h2>Feeder settings</h2>
+        <button class="icon-button close-button" type="submit" aria-label="Close">&times;</button>
+      </div>
+      <label for="food-level">Food level <span id="food-range-value">0%</span></label>
+      <input id="food-level" type="range" min="0" max="100" value="0">
+      <label for="water-level">Water level <span id="water-range-value">0%</span></label>
+      <input id="water-level" type="range" min="0" max="100" value="0">
+      <button class="modal-action" type="submit">Done</button>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="schedule-modal">
+    <form method="dialog" class="modal-content" id="schedule-form">
+      <div class="modal-heading">
+        <h2>Daily feeding time</h2>
+        <button class="icon-button close-button" type="submit" aria-label="Close">&times;</button>
+      </div>
+      <label for="schedule-input">Choose a time</label>
+      <input id="schedule-input" type="time" value="19:57" required>
+      <button class="modal-action" type="submit">Save time</button>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="info-modal">
+    <form method="dialog" class="modal-content">
+      <div class="modal-heading">
+        <h2>Automatic Pet Feeder</h2>
+        <button class="icon-button close-button" type="submit" aria-label="Close">&times;</button>
+      </div>
+      <p>Monitor food and water levels, set a daily feeding time, and dispense food or water manually.</p>
+      <button class="modal-action" type="submit">Got it</button>
+    </form>
+  </dialog>
+
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
