@@ -15,7 +15,7 @@ void main() {
     expect(find.text('Hindi pa naka-setup'), findsOneWidget);
   });
 
-  testWidgets('dashboard shows the phone current time instead of a schedule', (
+  testWidgets('dashboard shows current time and a daily schedule control', (
     tester,
   ) async {
     await tester.pumpWidget(PetFeederApp(connection: FakeFeederConnection()));
@@ -30,7 +30,9 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Every day'), findsNothing);
+    expect(find.text('DAILY FEEDING SCHEDULE'), findsOneWidget);
+    expect(find.text('Walang naka-set na oras'), findsOneWidget);
+    expect(find.text('SET TIME'), findsOneWidget);
   });
 
   testWidgets('online food control sends a standalone device command', (
@@ -54,6 +56,31 @@ void main() {
 
     expect(find.text('ON'), findsOneWidget);
     expect(connection.commands, [('food', true)]);
+  });
+
+  testWidgets('online schedule control sends the selected daily time', (
+    tester,
+  ) async {
+    final connection = FakeFeederConnection(
+      settings: const FeederSettings(
+        deviceId: 'pet-feeder-1',
+        mode: ConnectionMode.wifi,
+        localAccessKey: '0123456789abcdef',
+      ),
+      online: true,
+    );
+    await tester.pumpWidget(PetFeederApp(connection: connection));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('SET TIME'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select time'), findsOneWidget);
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(connection.commands, [('feedingTime', '08:00')]);
+    expect(find.text('Every day at 08:00 AM'), findsOneWidget);
   });
 
   test('Wi-Fi setup requires a private-network key', () {
@@ -121,6 +148,13 @@ void main() {
     expect(state.waterDispensing, isFalse);
   });
 
+  test('BLE state includes daily schedule and clock sync status', () {
+    final state = FeederState.fromBlePayload('S,20,30,0,0,0745,1'.codeUnits);
+
+    expect(state.feedingTime, '07:45');
+    expect(state.clockSynced, isTrue);
+  });
+
   test('malformed BLE state payload is rejected', () {
     expect(
       () => FeederState.fromBlePayload([83, 44, 50, 48]),
@@ -152,6 +186,7 @@ class FakeFeederConnection implements FeederConnection {
       waterLevel: 0,
       foodDispensing: false,
       waterDispensing: false,
+      feedingTime: '',
     );
   }
 

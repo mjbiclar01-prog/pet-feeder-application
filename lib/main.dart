@@ -61,6 +61,8 @@ class _FeederDashboardState extends State<FeederDashboard> {
   double waterLevel = 0;
   bool foodDispensing = false;
   bool waterDispensing = false;
+  String feedingTime = '';
+  bool _clockSynced = false;
   bool notificationsEnabled = true;
   bool _isOnline = false;
   bool _isBleConnection = false;
@@ -129,6 +131,8 @@ class _FeederDashboardState extends State<FeederDashboard> {
         waterLevel = state.waterLevel;
         foodDispensing = state.foodDispensing;
         waterDispensing = state.waterDispensing;
+        feedingTime = state.feedingTime;
+        _clockSynced = state.clockSynced;
       });
       if (showErrors && !state.online) {
         _showMessage('Hindi online ang ESP32. Suriin ang koneksyon.');
@@ -252,6 +256,64 @@ class _FeederDashboardState extends State<FeederDashboard> {
     } on Exception {
       if (mounted) _showMessage('Could not send the command to the ESP32.');
     }
+  }
+
+  Future<void> _scheduleFeeding() async {
+    final settings = _settings;
+    if (settings == null) {
+      _showMessage('I-setup muna ang ESP32 connection sa Settings.');
+      return;
+    }
+    if (!_isOnline) {
+      _showMessage('ESP32 is offline. Check its power and connection.');
+      return;
+    }
+
+    final savedParts = feedingTime.split(':');
+    final hasValidSavedTime =
+        RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(feedingTime);
+    final initialTime = hasValidSavedTime
+        ? TimeOfDay(
+            hour: int.parse(savedParts[0]),
+            minute: int.parse(savedParts[1]),
+          )
+        : const TimeOfDay(hour: 8, minute: 0);
+    final selectedTime = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+    );
+    if (selectedTime == null || !mounted) return;
+
+    final value =
+        '${selectedTime.hour.toString().padLeft(2, '0')}:'
+        '${selectedTime.minute.toString().padLeft(2, '0')}';
+    try {
+      await _connection.sendCommand(
+        settings,
+        action: 'feedingTime',
+        value: value,
+      );
+      if (!mounted) return;
+      setState(() => feedingTime = value);
+      _showMessage('Naka-set ang daily food dispensing sa $value.');
+    } on FeederConnectionException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } on Exception {
+      if (mounted) _showMessage('Hindi na-save ang feeding schedule.');
+    }
+  }
+
+  String get _formattedFeedingTime {
+    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(feedingTime)) {
+      return '';
+    }
+    final parts = feedingTime.split(':');
+    final hour24 = int.parse(parts[0]);
+    final minute = int.parse(parts[1]);
+    final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    final period = hour24 < 12 ? 'AM' : 'PM';
+    return '${hour12.toString().padLeft(2, '0')}:'
+        '${minute.toString().padLeft(2, '0')} $period';
   }
 
   void _goBack() {
@@ -475,7 +537,9 @@ class _FeederDashboardState extends State<FeederDashboard> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 44),
+                    const SizedBox(height: 18),
+                    _buildScheduleCard(),
+                    const SizedBox(height: 28),
                     Row(
                       children: [
                         _buildGauge(
@@ -564,6 +628,55 @@ class _FeederDashboardState extends State<FeederDashboard> {
             child: Text(
               _settings == null ? 'SETUP' : 'EDIT',
               style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScheduleCard() {
+    final hasSchedule = _formattedFeedingTime.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2D3235),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule, color: limeAccent, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'DAILY FEEDING SCHEDULE',
+                  style: TextStyle(color: labelColor, fontSize: 9),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hasSchedule
+                      ? 'Every day at $_formattedFeedingTime'
+                      : 'Walang naka-set na oras',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _clockSynced
+                      ? 'ESP32 clock synced'
+                      : 'Kailangan ng ESP32 Wi-Fi/internet para ma-sync ang oras.',
+                  style: const TextStyle(color: labelColor, fontSize: 9),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _scheduleFeeding,
+            child: Text(
+              hasSchedule ? 'CHANGE' : 'SET TIME',
+              style: const TextStyle(fontSize: 9),
             ),
           ),
         ],

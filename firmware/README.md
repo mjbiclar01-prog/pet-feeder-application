@@ -27,8 +27,18 @@ The app scans for the BLE name `Feeder-<DEVICE_ID>` and service UUID
 `e49e1f71-18a0-4b54-a931-0e426fcf7100`.
 
 The characteristic uses compact commands `Q` (request state), `F1`/`F0`
-(food on/off), and `W1`/`W0` (water on/off). State notifications use
-`S,<foodLevel>,<waterLevel>,<foodOn>,<waterOn>`.
+(food on/off), `W1`/`W0` (water on/off), and `T<HH:MM>` (set a daily food
+schedule, in 24-hour time); `T-` clears the schedule. State notifications use
+`S,<foodLevel>,<waterLevel>,<foodOn>,<waterOn>,<feedingTimeHHMM>,<clockSynced>`.
+The BLE state schedule field omits the colon to fit within the default BLE
+notification payload size.
+
+The schedule is saved in ESP32 nonvolatile storage and runs on the device even
+when the app is closed. The ESP32 must have Wi-Fi with internet access so it
+can synchronize its clock using NTP. Schedule times use Philippine time
+(UTC+8). The firmware dispenses once per day at the configured time; the
+existing five-second actuator timeout still applies. BLE-only app control does
+not remove this Wi-Fi requirement for accurate scheduling.
 
 ## Connection and safety notes
 

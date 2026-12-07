@@ -11,11 +11,13 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
+#include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <cstring>
 #include <math.h>
 #include <string>
+#include <time.h>
 
 const char WIFI_SSID[] = "REPLACE_WITH_WIFI_NAME";
 const char WIFI_PASSWORD[] = "REPLACE_WITH_WIFI_PASSWORD";
@@ -43,17 +45,24 @@ constexpr char BLE_CONTROL_UUID[] = "e49e1f71-18a0-4b54-a931-0e426fcf7100";
 
 WebServer localServer(80);
 NimBLECharacteristic *bleControlCharacteristic = nullptr;
+Preferences feederPreferences;
 
 String feedingTime;
+String lastScheduledDate;
 String cameraStreamUrl;
 bool localApiStarted = false;
 bool wifiAttempted = false;
+bool clockSyncRequested = false;
 bool foodOutputOn = false;
 bool waterOutputOn = false;
 unsigned long foodStartedAt = 0;
 unsigned long waterStartedAt = 0;
 unsigned long lastSensorUpdateAt = 0;
 unsigned long lastWifiAttemptAt = 0;
+
+bool clockIsSynced() {
+  return time(nullptr) > 1700000000;
+}
 
 void setRelay(int pin, bool enabled) {
   if (pin < 0) return;
@@ -84,13 +93,18 @@ int readLevelPercent(int pin, int emptyAdc, int fullAdc) {
 
 void publishBleState() {
   if (bleControlCharacteristic == nullptr) return;
+  const String bleFeedingTime = feedingTime.isEmpty()
+                                    ? ""
+                                    : feedingTime.substring(0, 2) +
+                                          feedingTime.substring(3, 5);
   const String state =
       String("S,") +
       readLevelPercent(FOOD_LEVEL_SENSOR_PIN, FOOD_EMPTY_ADC, FOOD_FULL_ADC) +
       "," +
       readLevelPercent(WATER_LEVEL_SENSOR_PIN, WATER_EMPTY_ADC, WATER_FULL_ADC) +
       "," + (foodOutputOn ? "1" : "0") + "," +
-      (waterOutputOn ? "1" : "0");
+      (waterOutputOn ? "1" : "0") + "," + bleFeedingTime + "," +
+      (clockIsSynced() ? "1" : "0");
   bleControlCharacteristic->setValue(state.c_str());
   bleControlCharacteristic->notify();
 }
@@ -110,6 +124,7 @@ void buildState(JsonDocument &state) {
   state["foodDispensing"] = foodOutputOn;
   state["waterDispensing"] = waterOutputOn;
   state["feedingTime"] = feedingTime;
+  state["clockSynced"] = clockIsSynced();
   state["cameraConfigured"] = !cameraStreamUrl.isEmpty();
 }
 
@@ -125,14 +140,11 @@ void sendLocalState() {
   localServer.send(200, "application/json", body);
 }
 
-bool applyLocalCommand(const String &action, JsonVariantConst value) {
-  if (action == "food" && value.is<bool>()) {
-    setFoodOutput(value.as<bool>());
-  } else if (action == "water" && value.is<bool>()) {
-    setWaterOutput(value.as<bool>());
-  } else if (action == "feedingTime" && value.is<const char *>()) {
-    const String requestedTime = value.as<String>();
-    if (requestedTime.length() != 5 || requestedTime.charAt(2) != ':') return false;
+bool applyFeedingTime(const String &requestedTime) {
+  if (!requestedTime.isEmpty()) {
+    if (requestedTime.length() != 5 || requestedTime.charAt(2) != ':') {
+      return false;
+    }
     for (unsigned int i = 0; i < requestedTime.length(); i++) {
       if (i == 2) continue;
       if (!isDigit(requestedTime.charAt(i))) return false;
@@ -140,7 +152,19 @@ bool applyLocalCommand(const String &action, JsonVariantConst value) {
     const int hour = requestedTime.substring(0, 2).toInt();
     const int minute = requestedTime.substring(3, 5).toInt();
     if (hour > 23 || minute > 59) return false;
-    feedingTime = requestedTime;
+  }
+  feedingTime = requestedTime;
+  feederPreferences.putString("feedTime", feedingTime);
+  return true;
+}
+
+bool applyLocalCommand(const String &action, JsonVariantConst value) {
+  if (action == "food" && value.is<bool>()) {
+    setFoodOutput(value.as<bool>());
+  } else if (action == "water" && value.is<bool>()) {
+    setWaterOutput(value.as<bool>());
+  } else if (action == "feedingTime" && value.is<const char *>()) {
+    if (!applyFeedingTime(value.as<String>())) return false;
   } else if (action == "cameraUrl" && value.is<const char *>()) {
     cameraStreamUrl = value.as<String>();
   } else {
@@ -182,6 +206,12 @@ class FeederCharacteristicCallbacks : public NimBLECharacteristicCallbacks {
       publishBleState();
     } else if (command == "W1" || command == "W0") {
       setWaterOutput(command == "W1");
+      publishBleState();
+    } else if (command == "T-") {
+      applyFeedingTime("");
+      publishBleState();
+    } else if (command.length() == 6 && command[0] == 'T') {
+      applyFeedingTime(String(command.substr(1).c_str()));
       publishBleState();
     }
   }
@@ -247,6 +277,34 @@ void connectWifiIfReady() {
   Serial.println("Trying configured Wi-Fi; BLE remains available.");
 }
 
+void synchronizeClockIfConnected() {
+  if (WiFi.status() != WL_CONNECTED || clockSyncRequested) return;
+  configTzTime("PHT-8", "pool.ntp.org", "time.nist.gov");
+  clockSyncRequested = true;
+  Serial.println("Synchronizing the feeder clock using Philippine time.");
+}
+
+void runFeedingSchedule() {
+  if (feedingTime.length() != 5 || !clockIsSynced()) return;
+
+  tm localTime;
+  if (!getLocalTime(&localTime, 0)) return;
+  char scheduledDate[9];
+  snprintf(scheduledDate, sizeof(scheduledDate), "%04d%02d%02d",
+           localTime.tm_year + 1900, localTime.tm_mon + 1, localTime.tm_mday);
+  if (localTime.tm_hour != feedingTime.substring(0, 2).toInt() ||
+      localTime.tm_min != feedingTime.substring(3, 5).toInt() ||
+      lastScheduledDate == scheduledDate) {
+    return;
+  }
+
+  setFoodOutput(true);
+  lastScheduledDate = scheduledDate;
+  feederPreferences.putString("lastFeedDate", lastScheduledDate);
+  publishBleState();
+  Serial.println("Scheduled food dispensing started.");
+}
+
 void stopOutputsAfterTimeout() {
   const unsigned long now = millis();
   bool changed = false;
@@ -264,6 +322,9 @@ void stopOutputsAfterTimeout() {
 void setup() {
   Serial.begin(115200);
   analogReadResolution(12);
+  feederPreferences.begin("pet-feeder", false);
+  feedingTime = feederPreferences.getString("feedTime", "");
+  lastScheduledDate = feederPreferences.getString("lastFeedDate", "");
 
   if (FOOD_RELAY_PIN >= 0) {
     pinMode(FOOD_RELAY_PIN, OUTPUT);
@@ -285,10 +346,12 @@ void setup() {
 
 void loop() {
   connectWifiIfReady();
+  synchronizeClockIfConnected();
   if (WiFi.status() == WL_CONNECTED && !localApiStarted) {
     configureLocalApi();
   }
   if (localApiStarted) localServer.handleClient();
+  runFeedingSchedule();
   stopOutputsAfterTimeout();
 
   if (millis() - lastSensorUpdateAt >= SENSOR_UPDATE_INTERVAL_MS) {

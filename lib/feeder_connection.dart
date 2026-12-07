@@ -94,6 +94,7 @@ class FeederState {
     required this.foodDispensing,
     required this.waterDispensing,
     this.feedingTime = '',
+    this.clockSynced = false,
     this.isBle = false,
   });
 
@@ -103,6 +104,7 @@ class FeederState {
   final bool foodDispensing;
   final bool waterDispensing;
   final String feedingTime;
+  final bool clockSynced;
   final bool isBle;
 
   factory FeederState.fromJson(
@@ -116,23 +118,30 @@ class FeederState {
       foodDispensing: json['foodDispensing'] == true,
       waterDispensing: json['waterDispensing'] == true,
       feedingTime: json['feedingTime']?.toString() ?? '',
+      clockSynced: json['clockSynced'] == true,
       isBle: isBle,
     );
   }
 
   factory FeederState.fromBlePayload(List<int> bytes) {
     final fields = utf8.decode(bytes).trim().split(',');
-    if (fields.length != 5 || fields.first != 'S') {
+    if ((fields.length != 5 && fields.length != 6 && fields.length != 7) ||
+        fields.first != 'S') {
       throw const FeederConnectionException(
         'ESP32 returned invalid BLE state data.',
       );
     }
+    final bleFeedingTime = fields.length >= 6 ? fields[5] : '';
     return FeederState(
       online: true,
       foodLevel: _safeLevel(fields[1]),
       waterLevel: _safeLevel(fields[2]),
       foodDispensing: fields[3] == '1',
       waterDispensing: fields[4] == '1',
+      feedingTime: bleFeedingTime.length == 4
+          ? '${bleFeedingTime.substring(0, 2)}:${bleFeedingTime.substring(2)}'
+          : bleFeedingTime,
+      clockSynced: fields.length == 7 && fields[6] == '1',
       isBle: true,
     );
   }
@@ -509,6 +518,16 @@ class StandaloneFeederConnection implements FeederConnection {
   }
 
   String _encodeBleCommand(String action, Object value) {
+    if (action == 'feedingTime') {
+      if (value is! String ||
+          (value.isNotEmpty &&
+              !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(value))) {
+        throw const FeederConnectionException(
+          'Feeding time must use HH:mm format.',
+        );
+      }
+      return value.isEmpty ? 'T-' : 'T$value';
+    }
     if (value is! bool) {
       throw const FeederConnectionException(
         'BLE food and water commands require a true/false value.',
@@ -548,7 +567,7 @@ class StandaloneFeederConnection implements FeederConnection {
       await _sendLocalCommand(settings, action: action, value: value);
       return;
     }
-    if (!const {'food', 'water'}.contains(action)) {
+    if (!const {'food', 'water', 'feedingTime'}.contains(action)) {
       throw const FeederConnectionException('Unsupported feeder command.');
     }
     FeederConnectionException? bleFailure;
